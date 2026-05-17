@@ -1,0 +1,15 @@
+services:
+  blog:
+    image: python:3.13-alpine
+    container_name: blog
+    ports:
+      - "80:5001" # Map host port 80 to container port 5000 (where your Python app runs)
+    volumes:
+      - ./:/app
+    working_dir: /app
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: 
+      sh -c "pip install -r requirements.txt &&
+             python blog.py" # Replace with your application's run command
+    restart: unless-stopped
