@@ -1,6 +1,10 @@
 from fasthtml.common import *
 import markdown
 import datetime
+import os, uuid, time
+
+# Ensure images directory exists
+os.makedirs('data/images', exist_ok=True)
 
 def Card(title,content,likes,card_id,date,version=0,action_text="❤️",expanded=False):
     "A card showing notebook info with enhanced styling"
@@ -24,8 +28,8 @@ def Card(title,content,likes,card_id,date,version=0,action_text="❤️",expande
         """
     return Div(Div(
         H3(title),
-        P(content),
-        H4(expanded*"+"+(1-expanded)*"-",style="cursor: pointer;",hx_get=f'/toggle/{card_id}',hx_swap="outerHTML show:top",hx_target=f'post_{card_id}', target_id=f'post_{card_id}'),
+        content,
+        H4("-" if expanded else "+",style="cursor: pointer;",hx_get=f'/toggle/{card_id}',hx_swap="outerHTML", target_id=f'post_{card_id}'),
         Grid(
             Grid(
                 Div(action_text,style="width:20px;cursor: pointer;",hx_get=f'/like/{card_id}',hx_swap="outerHTML",target_id=f'post_{card_id}'),
@@ -42,12 +46,13 @@ def Card(title,content,likes,card_id,date,version=0,action_text="❤️",expande
 
 def render(Post):
     if Post.title!="Draft":
-        return Card(Post.title,NotStr(markdown.markdown(Post.displayed_text,output_format='html')),Post.likes,date=Post.date,version=Post.version,card_id=Post.id,expanded=Post.full_text!=Post.displayed_text)
+        is_expanded = Post.displayed_text == Post.full_text
+        return Card(Post.title,NotStr(markdown.markdown(Post.displayed_text,output_format='html')),Post.likes,date=Post.date,version=Post.version,card_id=Post.id,expanded=is_expanded)
     else:
         return 
 app, rt, posts, Post= fast_app('data/posts.db',
     id=int, title=str, abstract=str, full_text=str,displayed_text=str,likes=int,version=int,date=datetime.date, pk='id',
-live=true,render=render)
+live=True,render=render, static_path='data')
 
 @rt("/")
 def get():
@@ -136,7 +141,6 @@ def get(pid:int):
         post.displayed_text=post.full_text
     else:
         post.displayed_text=post.abstract
-    posts.update(post)
     return posts.update(post)
 
 @rt("/like/{pid}")
@@ -144,7 +148,6 @@ def get(pid:int):
     post=posts[pid]
     print(post)
     post.likes=post.likes+1
-    posts.update(post)
     return posts.update(post)
 
 @rt("/admin/")
@@ -183,6 +186,18 @@ def edit(pid:int):
             A("Delete", href=f"/delete/{post.id}", hx_delete=f"/delete/{post.id}", hx_swap="outerHTML") if post.id else "",
             hx_target="main"
         ),
+        Hr(),
+        Div(
+            H3("Upload Image"),
+            Form(
+                Input(type="file", name="image"),
+                Button("Upload", type="submit"),
+                hx_post="/upload_image/",
+                hx_encoding="multipart/form-data",
+                hx_target="#image-gallery"
+            ),
+            get_image_gallery()
+        )
     )
 
 @rt("/save/", methods="POST")
@@ -209,4 +224,30 @@ def get():
     posts.insert(post)
     return Redirect("/admin/")
 
-serve()
+def get_image_gallery():
+    imgs = os.listdir('data/images')
+    return Div(
+        Ul(*[
+            Li(
+                Span(f"📁 {img}: ", style="font-weight: bold;"),
+                Code(f"![image](/data/images/{img})"),
+                style="margin-bottom: 10px; list-style: none;"
+            ) for img in imgs if img.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp'))
+        ]),
+        id="image-gallery",
+        style="margin-top: 20px; border: 1px solid #ccc; padding: 20px; border-radius: 5px; background: #f9f9f9;"
+    )
+
+@rt("/gallery")
+def get():
+    return get_image_gallery()
+
+@rt("/upload_image/", methods="POST")
+async def upload_image(image: UploadFile):
+    ext = os.path.splitext(image.filename)[1]
+    fname = f"{uuid.uuid4().hex}{ext}"
+    with open(f"data/images/{fname}", "wb") as f:
+        f.write(await image.read())
+    return get_image_gallery()
+
+serve(host='0.0.0.0', port=5001)
